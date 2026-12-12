@@ -1,0 +1,6 @@
+{
+  "name": "RePlate",
+  "description": "A food expiry management and surplus redistribution platform connecting donors with NGOs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

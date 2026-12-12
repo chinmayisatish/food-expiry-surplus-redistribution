@@ -1,0 +1,267 @@
+import mysql, { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+export class DbUnavailableError extends Error {
+  public readonly statusCode = 503;
+  public readonly code = 'DB_UNAVAILABLE';
+  public readonly missingEnv: string[];
+
+  constructor(message: string, missingEnv: string[] = []) {
+    super(message);
+    this.name = 'DbUnavailableError';
+    this.missingEnv = missingEnv;
+  }
+}
+
+export interface DatabaseHealth {
+  connected: boolean;
+  schemaReady: boolean;
+  status: 'connected' | 'schema_incomplete' | 'pending_configuration' | 'connection_error';
+  database: string | null;
+  host: string | null;
+  tableCount: number;
+  expectedTableCount: number;
+  missingTables: string[];
+  missingEnv: string[];
+  message: string;
+}
+
+const EXPECTED_TABLES = [
+  'users',
+  'donor_profiles',
+  'ngo_profiles',
+  'food_categories',
+  'food_products',
+  'surplus_listings',
+  'donation_centres',
+  'donation_requests',
+  'redistribution_records',
+  'notifications',
+  'expiry_alerts',
+  'admin_activity_logs',
+];
+
+let pool: Pool | null = null;
+let lastConfigSignature = '';
+
+function getDbConfig() {
+  const host = process.env.DB_HOST?.trim() || '';
+  const port = Number(process.env.DB_PORT || 3306);
+  const database = process.env.DB_NAME?.trim() || '';
+  const user = process.env.DB_USER?.trim() || '';
+  const password = process.env.DB_PASSWORD;
+  const sslEnabled = process.env.DB_SSL === 'true' || process.env.DB_SSL === '1';
+  const connectionLimit = Number(process.env.DB_CONNECTION_LIMIT || 10);
+
+  const missingEnv: string[] = [];
+  if (!host) missingEnv.push('DB_HOST');
+  if (!database) missingEnv.push('DB_NAME');
+  if (!user) missingEnv.push('DB_USER');
+  if (password === undefined) missingEnv.push('DB_PASSWORD');
+
+  return {
+    host,
+    port: Number.isFinite(port) && port > 0 ? port : 3306,
+    database,
+    user,
+    password: password ?? '',
+    sslEnabled,
+    connectionLimit,
+    missingEnv,
+  };
+}
+
+export function getPool(): Pool {
+  const cfg = getDbConfig();
+  if (cfg.missingEnv.length > 0) {
+    throw new DbUnavailableError(
+      `MySQL connection is pending configuration. Missing environment variables: ${cfg.missingEnv.join(', ')}`,
+      cfg.missingEnv
+    );
+  }
+
+  const signature = `${cfg.host}:${cfg.port}:${cfg.database}:${cfg.user}:${cfg.sslEnabled}`;
+  if (!pool || signature !== lastConfigSignature) {
+    if (pool) {
+      pool.end().catch(() => undefined);
+    }
+    pool = mysql.createPool({
+      host: cfg.host,
+      port: cfg.port,
+      database: cfg.database,
+      user: cfg.user,
+      password: cfg.password,
+      waitForConnections: true,
+      connectionLimit: cfg.connectionLimit,
+      queueLimit: 0,
+      namedPlaceholders: false,
+      decimalNumbers: true,
+      ssl: cfg.sslEnabled ? { rejectUnauthorized: true } : undefined,
+    });
+    lastConfigSignature = signature;
+  }
+
+  return pool;
+}
+
+export async function query<T extends RowDataPacket[]>(
+  sql: string,
+  params: unknown[] = []
+): Promise<T> {
+  try {
+    const activePool = getPool();
+    const [rows] = await activePool.execute<T>(sql, params as Parameters<Pool['execute']>[1]);
+    return rows;
+  } catch (err: unknown) {
+    if (err instanceof DbUnavailableError) {
+      throw err;
+    }
+    const mysqlErr = err as { code?: string; message?: string };
+    if (
+      mysqlErr.code === 'ECONNREFUSED' ||
+      mysqlErr.code === 'ENOTFOUND' ||
+      mysqlErr.code === 'ETIMEDOUT' ||
+      mysqlErr.code === 'ER_ACCESS_DENIED_ERROR' ||
+      mysqlErr.code === 'ER_BAD_DB_ERROR'
+    ) {
+      throw new DbUnavailableError(
+        `MySQL connection failed (${mysqlErr.code}): ${mysqlErr.message || 'Unable to reach MySQL server'}`
+      );
+    }
+    throw err;
+  }
+}
+
+export async function execute(
+  sql: string,
+  params: unknown[] = []
+): Promise<ResultSetHeader> {
+  try {
+    const activePool = getPool();
+    const [result] = await activePool.execute<ResultSetHeader>(sql, params as Parameters<Pool['execute']>[1]);
+    return result;
+  } catch (err: unknown) {
+    if (err instanceof DbUnavailableError) {
+      throw err;
+    }
+    const mysqlErr = err as { code?: string; message?: string };
+    if (
+      mysqlErr.code === 'ECONNREFUSED' ||
+      mysqlErr.code === 'ENOTFOUND' ||
+      mysqlErr.code === 'ETIMEDOUT' ||
+      mysqlErr.code === 'ER_ACCESS_DENIED_ERROR' ||
+      mysqlErr.code === 'ER_BAD_DB_ERROR'
+    ) {
+      throw new DbUnavailableError(
+        `MySQL connection failed (${mysqlErr.code}): ${mysqlErr.message || 'Unable to reach MySQL server'}`
+      );
+    }
+    throw err;
+  }
+}
+
+export async function withTransaction<T>(
+  fn: (conn: PoolConnection) => Promise<T>
+): Promise<T> {
+  const activePool = getPool();
+  let conn: PoolConnection;
+  try {
+    conn = await activePool.getConnection();
+  } catch (err: unknown) {
+    const mysqlErr = err as { code?: string; message?: string };
+    throw new DbUnavailableError(
+      `Unable to open MySQL transaction connection (${mysqlErr.code || 'CONN_ERROR'}): ${mysqlErr.message || 'Database unreachable'}`
+    );
+  }
+
+  try {
+    await conn.beginTransaction();
+    const result = await fn(conn);
+    await conn.commit();
+    return result;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+export async function checkDatabaseHealth(): Promise<DatabaseHealth> {
+  const cfg = getDbConfig();
+  if (cfg.missingEnv.length > 0) {
+    return {
+      connected: false,
+      schemaReady: false,
+      status: 'pending_configuration',
+      database: cfg.database || null,
+      host: cfg.host || null,
+      tableCount: 0,
+      expectedTableCount: EXPECTED_TABLES.length,
+      missingTables: EXPECTED_TABLES,
+      missingEnv: cfg.missingEnv,
+      message: `MySQL connection is pending configuration. Set ${cfg.missingEnv.join(', ')} in environment variables, then run database/schema.sql.`,
+    };
+  }
+
+  try {
+    const activePool = getPool();
+    await activePool.query('SELECT 1 AS ok');
+
+    const [tableRows] = await activePool.execute<RowDataPacket[]>(
+      `SELECT TABLE_NAME
+       FROM INFORMATION_SCHEMA.TABLES
+       WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'`,
+      [cfg.database]
+    );
+
+    const presentTables = new Set(
+      tableRows.map((row) => String(row.TABLE_NAME || row.table_name).toLowerCase())
+    );
+    const missingTables = EXPECTED_TABLES.filter((t) => !presentTables.has(t));
+
+    if (missingTables.length > 0) {
+      return {
+        connected: true,
+        schemaReady: false,
+        status: 'schema_incomplete',
+        database: cfg.database,
+        host: cfg.host,
+        tableCount: EXPECTED_TABLES.length - missingTables.length,
+        expectedTableCount: EXPECTED_TABLES.length,
+        missingTables,
+        missingEnv: [],
+        message: `Connected to MySQL, but ${missingTables.length} required table(s) are missing. Execute database/schema.sql and database/views_procedures_triggers.sql.`,
+      };
+    }
+
+    return {
+      connected: true,
+      schemaReady: true,
+      status: 'connected',
+      database: cfg.database,
+      host: cfg.host,
+      tableCount: EXPECTED_TABLES.length,
+      expectedTableCount: EXPECTED_TABLES.length,
+      missingTables: [],
+      missingEnv: [],
+      message: `Connected to MySQL 8.0 (${cfg.database}) with all 12 relational tables verified.`,
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Unknown MySQL connection error';
+    return {
+      connected: false,
+      schemaReady: false,
+      status: 'connection_error',
+      database: cfg.database || null,
+      host: cfg.host || null,
+      tableCount: 0,
+      expectedTableCount: EXPECTED_TABLES.length,
+      missingTables: EXPECTED_TABLES,
+      missingEnv: [],
+      message: `MySQL connection error: ${msg}`,
+    };
+  }
+}
