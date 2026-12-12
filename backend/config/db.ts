@@ -46,14 +46,42 @@ const EXPECTED_TABLES = [
 let pool: Pool | null = null;
 let lastConfigSignature = '';
 
+function parseMysqlUrl(rawUrl: string) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'mysql:' && u.protocol !== 'mysql2:') return null;
+    return {
+      host: u.hostname || '',
+      port: Number(u.port || 3306),
+      database: u.pathname ? u.pathname.replace(/^\//, '') : '',
+      user: u.username ? decodeURIComponent(u.username) : '',
+      password: u.password ? decodeURIComponent(u.password) : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
 function getDbConfig() {
-  const host = process.env.DB_HOST?.trim() || '';
-  const port = Number(process.env.DB_PORT || 3306);
-  const database = process.env.DB_NAME?.trim() || '';
-  const user = process.env.DB_USER?.trim() || '';
-  const password = process.env.DB_PASSWORD;
+  const rawHost = process.env.DB_HOST?.trim() || '';
+  const urlCandidate =
+    (rawHost.startsWith('mysql://') || rawHost.startsWith('mysql2://') ? rawHost : '') ||
+    process.env.DATABASE_URL?.trim() ||
+    process.env.MYSQL_URL?.trim() ||
+    '';
+  const parsedUrl = urlCandidate ? parseMysqlUrl(urlCandidate) : null;
+
+  const host = (rawHost.startsWith('mysql://') || rawHost.startsWith('mysql2://') ? '' : rawHost) || parsedUrl?.host || '';
+  const port = Number(process.env.DB_PORT || parsedUrl?.port || 3306);
+  const database = process.env.DB_NAME?.trim() || parsedUrl?.database || '';
+  const user = process.env.DB_USER?.trim() || parsedUrl?.user || '';
+  const password = process.env.DB_PASSWORD !== undefined ? process.env.DB_PASSWORD : parsedUrl?.password;
   const sslEnabled = process.env.DB_SSL === 'true' || process.env.DB_SSL === '1';
-  const connectionLimit = Number(process.env.DB_CONNECTION_LIMIT || 10);
+
+  const rawLimitStr = process.env.DB_CONNECTION_LIMIT?.trim();
+  const parsedLimit = rawLimitStr ? Number(rawLimitStr) : 10;
+  const hasInvalidConnLimit = Boolean(rawLimitStr && (!Number.isFinite(parsedLimit) || parsedLimit <= 0));
+  const connectionLimit = !hasInvalidConnLimit && parsedLimit > 0 ? Math.min(100, Math.floor(parsedLimit)) : 10;
 
   const missingEnv: string[] = [];
   if (!host) missingEnv.push('DB_HOST');
@@ -69,6 +97,7 @@ function getDbConfig() {
     password: password ?? '',
     sslEnabled,
     connectionLimit,
+    hasInvalidConnLimit,
     missingEnv,
   };
 }
@@ -96,7 +125,7 @@ export function getPool(): Pool {
     );
   }
 
-  const signature = `${cfg.host}:${cfg.port}:${cfg.database}:${cfg.user}:${cfg.sslEnabled}`;
+  const signature = `${cfg.host}:${cfg.port}:${cfg.database}:${cfg.user}:${cfg.sslEnabled}:${cfg.connectionLimit}`;
   if (!pool || signature !== lastConfigSignature) {
     if (pool) {
       pool.end().catch(() => undefined);
@@ -110,10 +139,13 @@ export function getPool(): Pool {
       waitForConnections: true,
       connectionLimit: cfg.connectionLimit,
       queueLimit: 0,
+      connectTimeout: 10000,
       namedPlaceholders: false,
       decimalNumbers: true,
       dateStrings: ['DATE'],
-      ssl: cfg.sslEnabled ? { rejectUnauthorized: true } : undefined,
+      ssl: cfg.sslEnabled
+        ? { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' }
+        : undefined,
     });
     lastConfigSignature = signature;
   }
@@ -257,7 +289,10 @@ export async function checkDatabaseHealth(): Promise<DatabaseHealth> {
     const msg = mysqlErr.message || 'Unknown MySQL connection error';
     const isLocalRefused =
       mysqlErr.code === 'ECONNREFUSED' &&
-      (cfg.host === '127.0.0.1' || cfg.host === 'localhost');
+      (cfg.host === '127.0.0.1' || cfg.host === 'localhost' || cfg.host === '::1');
+    const limitNote = cfg.hasInvalidConnLimit
+      ? ' Note: DB_CONNECTION_LIMIT must be a numeric pool size (e.g. 10), not a connection URL.'
+      : '';
 
     return {
       connected: false,
@@ -270,8 +305,8 @@ export async function checkDatabaseHealth(): Promise<DatabaseHealth> {
       missingTables: EXPECTED_TABLES,
       missingEnv: [],
       message: isLocalRefused
-        ? `MySQL connection refused at ${cfg.host}:${cfg.port}. No MySQL server is running on localhost in this runtime; run locally with MySQL 8.0 or set DB_HOST to a reachable cloud MySQL host.`
-        : `MySQL connection error: ${msg}`,
+        ? `Cannot reach MySQL at ${cfg.host}:${cfg.port} from this cloud preview container (127.0.0.1 points to the cloud container, not your PC). Use a reachable cloud MySQL DB_HOST (e.g. Aiven/Railway/TiDB/Cloud SQL) or run locally on your machine.${limitNote}`
+        : `MySQL connection error: ${msg}${limitNote}`,
     };
   }
 }

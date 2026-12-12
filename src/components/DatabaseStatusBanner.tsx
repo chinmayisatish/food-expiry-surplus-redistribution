@@ -124,14 +124,20 @@ export function DatabaseStatusBanner({
               Set these variables in your backend environment / Secrets panel (never expose <code className="font-mono">DB_PASSWORD</code> to frontend code):
             </p>
             <pre className="font-mono bg-[#F7F8F3] p-2.5 rounded border border-neutral-200 overflow-x-auto text-[11px]">
-{`DB_HOST=your-mysql-host
+{`DB_HOST=your-cloud-mysql-host   # Note: 127.0.0.1 only works when running locally on your PC
 DB_PORT=3306
-DB_NAME=food_redistribution_db
+DB_NAME=replate
 DB_USER=your_mysql_user
 DB_PASSWORD=your_mysql_password
+DB_CONNECTION_LIMIT=10
 DB_SSL=true
 FRONTEND_URL=https://your-replate-frontend.vercel.app`}
             </pre>
+            {(health.host === '127.0.0.1' || health.host === 'localhost') && health.status === 'connection_error' && (
+              <p className="text-red-800 font-medium">
+                Cloud Preview Note: AI Studio Preview runs on Google Cloud Run, so <code>127.0.0.1</code> cannot reach MySQL on your personal computer. Enter a public cloud MySQL hostname in <code>DB_HOST</code> (and set <code>DB_CONNECTION_LIMIT=10</code>), or export and run this project locally on your PC.
+              </p>
+            )}
             {health.missingEnv.length > 0 && (
               <p className="text-amber-800 font-medium">
                 Missing server env vars: {health.missingEnv.join(', ')}
