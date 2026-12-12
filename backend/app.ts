@@ -28,28 +28,52 @@ export function createApiApp() {
   );
 
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        // Allow same-origin/server-to-server requests (no Origin header) or explicitly allowlisted FRONTEND_URL origins
-        if (!origin) {
-          callback(null, true);
-          return;
-        }
-        const normalizedOrigin = origin.replace(/\/$/, '');
-        if (allowedOrigins.includes(normalizedOrigin)) {
-          callback(null, true);
-          return;
-        }
-        callback(
-          Object.assign(
-            new Error(`CORS blocked for origin: ${origin}. Configure FRONTEND_URL to allow this origin.`),
-            { statusCode: 403 }
-          )
-        );
-      },
-      credentials: false,
-      allowedHeaders: ['Content-Type', 'Authorization'],
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    cors((req, callback) => {
+      const origin = req.header('Origin');
+      if (!origin) {
+        callback(null, { origin: true });
+        return;
+      }
+
+      const normalizedOrigin = origin.replace(/\/$/, '');
+      if (allowedOrigins.includes(normalizedOrigin)) {
+        callback(null, {
+          origin: true,
+          credentials: false,
+          allowedHeaders: ['Content-Type', 'Authorization'],
+          methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        });
+        return;
+      }
+
+      // Allow genuine same-origin browser requests (e.g. AI Studio preview/shared URLs or Vercel preview domains)
+      const forwardedHost = (req.header('x-forwarded-host') || req.header('host') || '')
+        .split(',')[0]
+        .trim();
+      const forwardedProto = (req.header('x-forwarded-proto') || req.protocol || 'https')
+        .split(',')[0]
+        .trim();
+      if (
+        forwardedHost &&
+        (normalizedOrigin === `${forwardedProto}://${forwardedHost}` ||
+          normalizedOrigin === `https://${forwardedHost}` ||
+          normalizedOrigin === `http://${forwardedHost}`)
+      ) {
+        callback(null, {
+          origin: true,
+          credentials: false,
+          allowedHeaders: ['Content-Type', 'Authorization'],
+          methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        });
+        return;
+      }
+
+      callback(
+        Object.assign(
+          new Error(`CORS blocked for origin: ${origin}. Configure FRONTEND_URL to allow this origin.`),
+          { statusCode: 403 }
+        )
+      );
     })
   );
 
@@ -70,6 +94,11 @@ export function createApiApp() {
         code: err.code,
         missingEnv: err.missingEnv,
       });
+      return;
+    }
+
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'Invalid JSON request payload.' });
       return;
     }
 

@@ -126,7 +126,7 @@ router.get('/surplus/smart-match', requireAuth, requireRole('NGO', 'ADMIN'), asy
          END AS location_score,
          (
            CASE
-             WHEN np.preferred_categories IS NOT NULL AND FIND_IN_SET(fc.name, np.preferred_categories) > 0 THEN 12
+             WHEN np.preferred_categories IS NOT NULL AND LOCATE(LOWER(fc.name), LOWER(np.preferred_categories)) > 0 THEN 12
              ELSE 4
            END
            +
@@ -232,8 +232,14 @@ router.post('/surplus', requireAuth, requireRole('DONOR', 'ADMIN'), async (req: 
         });
       }
 
-      const expDate = new Date(`${new Date(product.expiry_date).toISOString().slice(0, 10)}T23:59:59`);
-      if (product.expiry_status === 'EXPIRED' || expDate < new Date(new Date().setHours(0, 0, 0, 0)) || product.is_wasted) {
+      const rawExp =
+        product.expiry_date instanceof Date
+          ? `${product.expiry_date.getFullYear()}-${String(product.expiry_date.getMonth() + 1).padStart(2, '0')}-${String(product.expiry_date.getDate()).padStart(2, '0')}`
+          : String(product.expiry_date).slice(0, 10);
+      const expDate = new Date(`${rawExp}T23:59:59`);
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      if (product.expiry_status === 'EXPIRED' || expDate < startOfToday || product.is_wasted) {
         throw Object.assign(
           new Error('Business Rule Violation: Expired or wasted food products cannot be listed for donation.'),
           { statusCode: 400 }
@@ -288,6 +294,11 @@ router.put('/surplus/:id', requireAuth, requireRole('DONOR', 'ADMIN'), async (re
   try {
     const user = req.user!;
     const listingId = Number(req.params.id);
+    if (!Number.isInteger(listingId) || listingId <= 0) {
+      res.status(400).json({ error: 'Invalid surplus listing ID.' });
+      return;
+    }
+
     const rows = await query<RowDataPacket[]>(
       `SELECT sl.*, fp.expiry_date, fp.expiry_status
        FROM surplus_listings sl
@@ -308,6 +319,10 @@ router.put('/surplus/:id', requireAuth, requireRole('DONOR', 'ADMIN'), async (re
 
     const body = req.body ?? {};
     const totalQty = Number(body.total_quantity ?? existing.total_quantity);
+    if (!Number.isFinite(totalQty) || totalQty <= 0) {
+      res.status(400).json({ error: 'Total quantity must be greater than 0.' });
+      return;
+    }
     const allocatedSoFar = Number(existing.total_quantity) - Number(existing.available_quantity);
     if (totalQty < allocatedSoFar) {
       res.status(400).json({
@@ -315,9 +330,20 @@ router.put('/surplus/:id', requireAuth, requireRole('DONOR', 'ADMIN'), async (re
       });
       return;
     }
+
+    const nextDeadline = body.collection_deadline
+      ? new Date(body.collection_deadline)
+      : new Date(existing.collection_deadline);
+    if (Number.isNaN(nextDeadline.getTime()) || nextDeadline <= new Date(existing.available_from)) {
+      res.status(400).json({ error: 'Collection deadline must be a valid timestamp later than available-from.' });
+      return;
+    }
+
     const newAvail = totalQty - allocatedSoFar;
     const newStatus =
-      body.listing_status === 'CANCELLED'
+      existing.listing_status === 'EXPIRED'
+        ? 'EXPIRED'
+        : body.listing_status === 'CANCELLED'
         ? 'CANCELLED'
         : newAvail === 0
         ? 'ALLOCATED'
@@ -338,7 +364,7 @@ router.put('/surplus/:id', requireAuth, requireRole('DONOR', 'ADMIN'), async (re
         String(body.pickup_address ?? existing.pickup_address).trim(),
         String(body.pickup_city ?? existing.pickup_city).trim(),
         String(body.pickup_pin_code ?? existing.pickup_pin_code).trim(),
-        body.collection_deadline ? new Date(body.collection_deadline) : existing.collection_deadline,
+        nextDeadline,
         body.handling_notes !== undefined ? (body.handling_notes ? String(body.handling_notes).trim() : null) : existing.handling_notes,
         newStatus,
         listingId,
@@ -355,6 +381,10 @@ router.delete('/surplus/:id', requireAuth, requireRole('DONOR', 'ADMIN'), async 
   try {
     const user = req.user!;
     const listingId = Number(req.params.id);
+    if (!Number.isInteger(listingId) || listingId <= 0) {
+      res.status(400).json({ error: 'Invalid surplus listing ID.' });
+      return;
+    }
     const rows = await query<RowDataPacket[]>(
       `SELECT id, donor_user_id FROM surplus_listings WHERE id = ? LIMIT 1`,
       [listingId]

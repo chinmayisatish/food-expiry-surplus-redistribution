@@ -375,13 +375,22 @@ router.put('/profile', requireAuth, async (req: AuthenticatedRequest, res: Respo
     const body = req.body ?? {};
     const reminderDays = Math.min(30, Math.max(1, Number(body.reminder_interval_days || user.reminder_interval_days || 3)));
 
+    const fullNameClean = body.full_name ? String(body.full_name).trim() : user.full_name;
+    if (fullNameClean.length < 2) {
+      res.status(400).json({ error: 'Full name must be at least 2 characters.' });
+      return;
+    }
+
+    const validDonorTypes = new Set(['INDIVIDUAL', 'RESTAURANT', 'GROCERY_STORE', 'CATERER', 'BAKERY']);
+    const validStorage = new Set(['AMBIENT', 'REFRIGERATED', 'FROZEN', 'ALL']);
+
     await withTransaction(async (conn) => {
       await conn.execute(
         `UPDATE users
          SET full_name = ?, phone = ?, reminder_interval_days = ?
          WHERE id = ?`,
         [
-          body.full_name ? String(body.full_name).trim() : user.full_name,
+          fullNameClean,
           body.phone ? String(body.phone).trim() : null,
           reminderDays,
           user.id,
@@ -389,13 +398,16 @@ router.put('/profile', requireAuth, async (req: AuthenticatedRequest, res: Respo
       );
 
       if (user.role === 'DONOR' && body.organization_name) {
+        const safeDonorType = validDonorTypes.has(String(body.donor_type))
+          ? String(body.donor_type)
+          : 'INDIVIDUAL';
         await conn.execute(
           `UPDATE donor_profiles
            SET organization_name = ?, donor_type = ?, address = ?, city = ?, state = ?, pin_code = ?, fssai_license_no = ?, default_pickup_window = ?
            WHERE user_id = ?`,
           [
             String(body.organization_name).trim(),
-            body.donor_type || 'INDIVIDUAL',
+            safeDonorType,
             String(body.address || '').trim(),
             String(body.city || '').trim(),
             String(body.state || '').trim(),
@@ -406,6 +418,9 @@ router.put('/profile', requireAuth, async (req: AuthenticatedRequest, res: Respo
           ]
         );
       } else if (user.role === 'NGO' && body.organization_name) {
+        const safeStorage = validStorage.has(String(body.storage_capability))
+          ? String(body.storage_capability)
+          : 'AMBIENT';
         await conn.execute(
           `UPDATE ngo_profiles
            SET organization_name = ?, address = ?, city = ?, state = ?, pin_code = ?, service_capacity_kg = ?, preferred_categories = ?, storage_capability = ?
@@ -418,7 +433,7 @@ router.put('/profile', requireAuth, async (req: AuthenticatedRequest, res: Respo
             String(body.pin_code || '').trim(),
             Math.max(1, Number(body.service_capacity_kg || 100)),
             body.preferred_categories ? String(body.preferred_categories).trim() : null,
-            body.storage_capability || 'AMBIENT',
+            safeStorage,
             user.id,
           ]
         );

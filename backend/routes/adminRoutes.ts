@@ -225,6 +225,10 @@ router.patch('/admin/users/:id/status', requireAuth, requireRole('ADMIN'), async
   try {
     const admin = req.user!;
     const targetUserId = Number(req.params.id);
+    if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+      res.status(400).json({ error: 'Invalid user ID.' });
+      return;
+    }
     const { verification_status, is_active } = req.body ?? {};
 
     if (targetUserId === admin.id && is_active === false) {
@@ -382,11 +386,39 @@ router.get('/reports/analytics', requireAuth, async (req: AuthenticatedRequest, 
     );
 
     res.json({
-      categoryAvailability,
-      surplusByCategory,
-      monthlyDonations,
-      ngoBreakdown,
-      wastageSummary,
+      categoryAvailability: categoryAvailability.map((r) => ({
+        ...r,
+        id: Number(r.id),
+        inventory_items: Number(r.inventory_items || 0),
+        safe_quantity: Number(r.safe_quantity || 0),
+        expiring_soon_quantity: Number(r.expiring_soon_quantity || 0),
+        wasted_quantity: Number(r.wasted_quantity || 0),
+      })),
+      surplusByCategory: surplusByCategory.map((r) => ({
+        ...r,
+        listing_count: Number(r.listing_count || 0),
+        available_quantity: Number(r.available_quantity || 0),
+        allocated_quantity: Number(r.allocated_quantity || 0),
+      })),
+      monthlyDonations: monthlyDonations.map((r) => ({
+        ...r,
+        total_transfers: Number(r.total_transfers || 0),
+        allocated_quantity: Number(r.allocated_quantity || 0),
+        delivered_quantity: Number(r.delivered_quantity || 0),
+      })),
+      ngoBreakdown: ngoBreakdown.map((r) => ({
+        ...r,
+        ngo_user_id: Number(r.ngo_user_id),
+        allocation_count: Number(r.allocation_count || 0),
+        delivered_count: Number(r.delivered_count || 0),
+        total_allocated_quantity: Number(r.total_allocated_quantity || 0),
+        delivered_quantity: Number(r.delivered_quantity || 0),
+      })),
+      wastageSummary: {
+        total_wasted_or_expired: Number(wastageSummary?.total_wasted_or_expired || 0),
+        total_at_risk: Number(wastageSummary?.total_at_risk || 0),
+        total_safe: Number(wastageSummary?.total_safe || 0),
+      },
     });
   } catch (err) {
     next(err);

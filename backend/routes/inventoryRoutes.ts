@@ -8,6 +8,26 @@ const router = Router();
 const VALID_UNITS = new Set(['kg', 'g', 'liters', 'packs', 'boxes', 'plates', 'loaves']);
 const VALID_STORAGE = new Set(['AMBIENT', 'REFRIGERATED', 'FROZEN']);
 
+function toYyyyMmDd(val: unknown): string {
+  if (val instanceof Date) {
+    const year = val.getFullYear();
+    const month = String(val.getMonth() + 1).padStart(2, '0');
+    const day = String(val.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+  const str = String(val || '').trim();
+  const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (match) return match[1];
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    const year = parsed.getFullYear();
+    const month = String(parsed.getMonth() + 1).padStart(2, '0');
+    const day = String(parsed.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+  return '';
+}
+
 function computeExpiryStatus(expiryDateStr: string, reminderDays: number): {
   status: 'SAFE' | 'EXPIRING_SOON' | 'EXPIRED';
   daysRemaining: number;
@@ -196,6 +216,11 @@ router.put('/products/:id', requireAuth, requireRole('ADMIN', 'DONOR'), async (r
   try {
     const user = req.user!;
     const productId = Number(req.params.id);
+    if (!Number.isInteger(productId) || productId <= 0) {
+      res.status(400).json({ error: 'Invalid product ID.' });
+      return;
+    }
+
     const rows = await query<RowDataPacket[]>(
       `SELECT * FROM food_products WHERE id = ? LIMIT 1`,
       [productId]
@@ -211,35 +236,78 @@ router.put('/products/:id', requireAuth, requireRole('ADMIN', 'DONOR'), async (r
     }
 
     const body = req.body ?? {};
+    const productName = String(body.product_name ?? existing.product_name).trim();
+    if (productName.length < 2) {
+      res.status(400).json({ error: 'Product name must be at least 2 characters.' });
+      return;
+    }
+
     const qty = Number(body.quantity ?? existing.quantity);
     if (!Number.isFinite(qty) || qty < 0) {
       res.status(400).json({ error: 'Quantity cannot be negative.' });
       return;
     }
-    const expiryDate = String(body.expiry_date || existing.expiry_date).slice(0, 10);
+
+    const nextUnit = String(body.unit ?? existing.unit);
+    if (!VALID_UNITS.has(nextUnit)) {
+      res.status(400).json({ error: 'Invalid measurement unit.' });
+      return;
+    }
+
+    const nextStorage = String(body.storage_condition ?? existing.storage_condition);
+    if (!VALID_STORAGE.has(nextStorage)) {
+      res.status(400).json({ error: 'Invalid storage condition.' });
+      return;
+    }
+
+    const nextCategoryId = Number(body.category_id ?? existing.category_id);
+    if (!Number.isInteger(nextCategoryId) || nextCategoryId <= 0) {
+      res.status(400).json({ error: 'Invalid food category ID.' });
+      return;
+    }
+
+    const expiryDate = body.expiry_date
+      ? toYyyyMmDd(body.expiry_date)
+      : toYyyyMmDd(existing.expiry_date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+      res.status(400).json({ error: 'Valid expiry date (YYYY-MM-DD) is required.' });
+      return;
+    }
+
     const { status } = computeExpiryStatus(expiryDate, user.reminder_interval_days);
 
-    await execute(
-      `UPDATE food_products
-       SET category_id = ?, product_name = ?, quantity = ?, unit = ?, expiry_date = ?,
-           storage_condition = ?, allergen_info = ?, handling_instructions = ?,
-           batch_code = ?, expiry_status = ?, is_wasted = ?
-       WHERE id = ?`,
-      [
-        Number(body.category_id ?? existing.category_id),
-        String(body.product_name ?? existing.product_name).trim(),
-        qty,
-        String(body.unit ?? existing.unit),
-        expiryDate,
-        String(body.storage_condition ?? existing.storage_condition),
-        body.allergen_info !== undefined ? (body.allergen_info ? String(body.allergen_info).trim() : null) : existing.allergen_info,
-        body.handling_instructions !== undefined ? (body.handling_instructions ? String(body.handling_instructions).trim() : null) : existing.handling_instructions,
-        body.batch_code !== undefined ? (body.batch_code ? String(body.batch_code).trim() : null) : existing.batch_code,
-        status,
-        body.is_wasted !== undefined ? (body.is_wasted ? 1 : 0) : existing.is_wasted,
-        productId,
-      ]
-    );
+    await withTransaction(async (conn) => {
+      await conn.execute(
+        `UPDATE food_products
+         SET category_id = ?, product_name = ?, quantity = ?, unit = ?, expiry_date = ?,
+             storage_condition = ?, allergen_info = ?, handling_instructions = ?,
+             batch_code = ?, expiry_status = ?, is_wasted = ?
+         WHERE id = ?`,
+        [
+          nextCategoryId,
+          productName,
+          qty,
+          nextUnit,
+          expiryDate,
+          nextStorage,
+          body.allergen_info !== undefined ? (body.allergen_info ? String(body.allergen_info).trim() : null) : existing.allergen_info,
+          body.handling_instructions !== undefined ? (body.handling_instructions ? String(body.handling_instructions).trim() : null) : existing.handling_instructions,
+          body.batch_code !== undefined ? (body.batch_code ? String(body.batch_code).trim() : null) : existing.batch_code,
+          status,
+          body.is_wasted !== undefined ? (body.is_wasted ? 1 : 0) : existing.is_wasted,
+          productId,
+        ]
+      );
+
+      if (status === 'EXPIRED') {
+        await conn.execute(
+          `UPDATE surplus_listings
+           SET listing_status = 'EXPIRED'
+           WHERE product_id = ? AND listing_status IN ('AVAILABLE', 'PARTIALLY_ALLOCATED')`,
+          [productId]
+        );
+      }
+    });
 
     res.json({ message: 'Food product updated successfully.', expiry_status: status });
   } catch (err) {
@@ -251,6 +319,10 @@ router.delete('/products/:id', requireAuth, requireRole('ADMIN', 'DONOR'), async
   try {
     const user = req.user!;
     const productId = Number(req.params.id);
+    if (!Number.isInteger(productId) || productId <= 0) {
+      res.status(400).json({ error: 'Invalid product ID.' });
+      return;
+    }
     const rows = await query<RowDataPacket[]>(
       `SELECT id, donor_user_id FROM food_products WHERE id = ? LIMIT 1`,
       [productId]
@@ -355,7 +427,7 @@ router.post('/expiry-alerts/scan', requireAuth, requireRole('ADMIN', 'DONOR'), a
 
       for (const p of products) {
         const daysWindow = thresholdOverride || Number(p.reminder_interval_days || 3);
-        const expDateStr = new Date(p.expiry_date).toISOString().slice(0, 10);
+        const expDateStr = toYyyyMmDd(p.expiry_date);
         const { status, daysRemaining } = computeExpiryStatus(expDateStr, daysWindow);
 
         await conn.execute(`UPDATE food_products SET expiry_status = ? WHERE id = ?`, [status, p.id]);
@@ -420,6 +492,10 @@ router.patch('/expiry-alerts/:id/acknowledge', requireAuth, requireRole('ADMIN',
   try {
     const user = req.user!;
     const alertId = Number(req.params.id);
+    if (!Number.isInteger(alertId) || alertId <= 0) {
+      res.status(400).json({ error: 'Invalid expiry alert ID.' });
+      return;
+    }
     const rows = await query<RowDataPacket[]>(
       `SELECT id, donor_user_id FROM expiry_alerts WHERE id = ? LIMIT 1`,
       [alertId]
@@ -465,10 +541,27 @@ router.get('/notifications', requireAuth, async (req: AuthenticatedRequest, res:
   }
 });
 
+router.patch('/notifications/read-all', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  try {
+    const user = req.user!;
+    await execute(
+      `UPDATE notifications SET is_read = 1, read_at = NOW() WHERE user_id = ? AND is_read = 0`,
+      [user.id]
+    );
+    res.json({ message: 'All notifications marked as read.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.patch('/notifications/:id/read', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const user = req.user!;
     const notifId = Number(req.params.id);
+    if (!Number.isInteger(notifId) || notifId <= 0) {
+      res.status(400).json({ error: 'Invalid notification ID.' });
+      return;
+    }
     const result = await execute(
       `UPDATE notifications SET is_read = 1, read_at = NOW() WHERE id = ? AND user_id = ?`,
       [notifId, user.id]
@@ -478,19 +571,6 @@ router.patch('/notifications/:id/read', requireAuth, async (req: AuthenticatedRe
       return;
     }
     res.json({ message: 'Notification marked as read.' });
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.patch('/notifications/read-all', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-  try {
-    const user = req.user!;
-    await execute(
-      `UPDATE notifications SET is_read = 1, read_at = NOW() WHERE user_id = ? AND is_read = 0`,
-      [user.id]
-    );
-    res.json({ message: 'All notifications marked as read.' });
   } catch (err) {
     next(err);
   }

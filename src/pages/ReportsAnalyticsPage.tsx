@@ -191,8 +191,8 @@ export function ReportsAnalyticsPage() {
           <h2 className="font-display font-semibold text-base text-[#123D2B]">
             Category-Wise Inventory &amp; Expiry Health
           </h2>
-          <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-72 w-full min-w-0">
+            <ResponsiveContainer width="100%" height={288} minWidth={0}>
               <BarChart data={data.categoryAvailability}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
                 <XAxis dataKey="category_name" tick={{ fontSize: 11 }} />
@@ -216,8 +216,8 @@ export function ReportsAnalyticsPage() {
               No monthly redistribution records recorded yet.
             </div>
           ) : (
-            <div className="h-72 w-full">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-72 w-full min-w-0">
+              <ResponsiveContainer width="100%" height={288} minWidth={0}>
                 <LineChart data={data.monthlyDonations}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
                   <XAxis dataKey="month_key" tick={{ fontSize: 11 }} />

@@ -3,7 +3,7 @@
 -- Demonstrates: JOINs, GROUP BY, HAVING, Subqueries, Aggregates, Transactions
 -- ============================================================================
 
-USE food_redistribution_db;
+-- Run against your selected target database (matching DB_NAME, e.g. replate or food_redistribution_db)
 
 -- 1. INNER JOIN + Filtering: Active Surplus Food with Category & Donor Organization
 SELECT

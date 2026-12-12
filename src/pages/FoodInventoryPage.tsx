@@ -10,6 +10,15 @@ interface FoodInventoryPageProps {
   onNavigate: (view: AppView) => void;
 }
 
+function getLocalDateInput(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function FoodInventoryPage({ user, categories, onNavigate }: FoodInventoryPageProps) {
   const [products, setProducts] = useState<FoodProduct[]>([]);
   const [loading, setLoading] = useState(true);
@@ -28,11 +37,7 @@ export function FoodInventoryPage({ user, categories, onNavigate }: FoodInventor
   const [categoryId, setCategoryId] = useState<number>(categories[0]?.id || 1);
   const [quantity, setQuantity] = useState<number>(10);
   const [unit, setUnit] = useState('kg');
-  const [expiryDate, setExpiryDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 4);
-    return d.toISOString().slice(0, 10);
-  });
+  const [expiryDate, setExpiryDate] = useState(() => getLocalDateInput(4));
   const [storageCondition, setStorageCondition] = useState<'AMBIENT' | 'REFRIGERATED' | 'FROZEN'>('REFRIGERATED');
   const [allergenInfo, setAllergenInfo] = useState('');
   const [handlingInstructions, setHandlingInstructions] = useState('');
@@ -66,15 +71,19 @@ export function FoodInventoryPage({ user, categories, onNavigate }: FoodInventor
     loadProducts();
   }, [filterCategory, filterStatus]);
 
+  useEffect(() => {
+    if (categories.length > 0 && !categories.some((c) => c.id === categoryId)) {
+      setCategoryId(categories[0].id);
+    }
+  }, [categories, categoryId]);
+
   function openCreateForm() {
     setEditingId(null);
     setProductName('');
     setCategoryId(categories[0]?.id || 1);
     setQuantity(10);
     setUnit('kg');
-    const d = new Date();
-    d.setDate(d.getDate() + 4);
-    setExpiryDate(d.toISOString().slice(0, 10));
+    setExpiryDate(getLocalDateInput(4));
     setStorageCondition('REFRIGERATED');
     setAllergenInfo('');
     setHandlingInstructions('');

@@ -117,6 +117,10 @@ router.put('/centres/:id', requireAuth, requireRole('ADMIN'), async (req: Authen
   try {
     const admin = req.user!;
     const centreId = Number(req.params.id);
+    if (!Number.isInteger(centreId) || centreId <= 0) {
+      res.status(400).json({ error: 'Invalid donation centre ID.' });
+      return;
+    }
     const body = req.body ?? {};
 
     await withTransaction(async (conn) => {
@@ -169,8 +173,20 @@ router.delete('/centres/:id', requireAuth, requireRole('ADMIN'), async (req: Aut
   try {
     const admin = req.user!;
     const centreId = Number(req.params.id);
+    if (!Number.isInteger(centreId) || centreId <= 0) {
+      res.status(400).json({ error: 'Invalid donation centre ID.' });
+      return;
+    }
 
     await withTransaction(async (conn) => {
+      const [existingRows] = await conn.execute<RowDataPacket[]>(
+        `SELECT id FROM donation_centres WHERE id = ? FOR UPDATE`,
+        [centreId]
+      );
+      if (existingRows.length === 0) {
+        throw Object.assign(new Error('Donation centre not found.'), { statusCode: 404 });
+      }
+
       const [refs] = await conn.execute<RowDataPacket[]>(
         `SELECT id FROM redistribution_records WHERE donation_centre_id = ? LIMIT 1`,
         [centreId]

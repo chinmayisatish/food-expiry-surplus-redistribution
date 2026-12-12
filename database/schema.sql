@@ -4,7 +4,8 @@
 -- Tables: 12 Core Normalized Entities
 -- ============================================================================
 
-USE food_redistribution_db;
+-- Run against your selected target database (matching DB_NAME, e.g. replate or food_redistribution_db)
+-- Example: mysql -u root -p replate < database/schema.sql
 
 SET FOREIGN_KEY_CHECKS = 0;
 

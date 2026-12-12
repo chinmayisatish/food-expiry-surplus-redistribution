@@ -137,7 +137,23 @@ router.post('/requests', requireAuth, requireRole('NGO'), requireApprovedNgo, as
         );
       }
 
-      const centreId = Number(donation_centre_id) > 0 ? Number(donation_centre_id) : null;
+      let centreId: number | null = null;
+      if (donation_centre_id !== null && donation_centre_id !== undefined && donation_centre_id !== '') {
+        const parsedCentreId = Number(donation_centre_id);
+        if (!Number.isInteger(parsedCentreId) || parsedCentreId <= 0) {
+          throw Object.assign(new Error('Invalid donation centre selected.'), { statusCode: 400 });
+        }
+        const [centreRows] = await conn.execute<RowDataPacket[]>(
+          `SELECT id FROM donation_centres WHERE id = ? AND is_active = 1 LIMIT 1`,
+          [parsedCentreId]
+        );
+        if (centreRows.length === 0) {
+          throw Object.assign(new Error('Selected donation centre is unavailable or inactive.'), {
+            statusCode: 400,
+          });
+        }
+        centreId = parsedCentreId;
+      }
 
       const [resInsert] = await conn.execute<ResultSetHeader>(
         `INSERT INTO donation_requests (
@@ -182,7 +198,16 @@ router.post('/requests/:id/accept', requireAuth, requireRole('DONOR', 'ADMIN'), 
   try {
     const user = req.user!;
     const requestId = Number(req.params.id);
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      res.status(400).json({ error: 'Invalid donation request ID.' });
+      return;
+    }
     const { approved_quantity, donor_response_notes, pickup_scheduled_at } = req.body ?? {};
+    const scheduledDate = pickup_scheduled_at ? new Date(pickup_scheduled_at) : null;
+    if (scheduledDate && Number.isNaN(scheduledDate.getTime())) {
+      res.status(400).json({ error: 'Invalid scheduled pickup timestamp.' });
+      return;
+    }
 
     const result = await withTransaction(async (conn) => {
       const [reqRows] = await conn.execute<RowDataPacket[]>(
@@ -276,7 +301,7 @@ router.post('/requests/:id/accept', requireAuth, requireRole('DONOR', 'ADMIN'), 
           finalQty,
           listing.unit,
           initialStage,
-          pickup_scheduled_at ? new Date(pickup_scheduled_at) : null,
+          scheduledDate,
           donor_response_notes ? String(donor_response_notes).trim() : null,
         ]
       );
@@ -309,6 +334,10 @@ router.post('/requests/:id/reject', requireAuth, requireRole('DONOR', 'ADMIN'), 
   try {
     const user = req.user!;
     const requestId = Number(req.params.id);
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      res.status(400).json({ error: 'Invalid donation request ID.' });
+      return;
+    }
     const { donor_response_notes } = req.body ?? {};
 
     await withTransaction(async (conn) => {
@@ -356,6 +385,10 @@ router.post('/requests/:id/cancel', requireAuth, requireRole('NGO', 'ADMIN'), as
   try {
     const user = req.user!;
     const requestId = Number(req.params.id);
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      res.status(400).json({ error: 'Invalid donation request ID.' });
+      return;
+    }
 
     await withTransaction(async (conn) => {
       const [rows] = await conn.execute<RowDataPacket[]>(
@@ -445,7 +478,16 @@ router.patch('/redistributions/:id/stage', requireAuth, async (req: Authenticate
   try {
     const user = req.user!;
     const recordId = Number(req.params.id);
+    if (!Number.isInteger(recordId) || recordId <= 0) {
+      res.status(400).json({ error: 'Invalid redistribution record ID.' });
+      return;
+    }
     const { next_stage, handover_notes, pickup_scheduled_at } = req.body ?? {};
+    const scheduledDate = pickup_scheduled_at ? new Date(pickup_scheduled_at) : null;
+    if (scheduledDate && Number.isNaN(scheduledDate.getTime())) {
+      res.status(400).json({ error: 'Invalid scheduled pickup timestamp.' });
+      return;
+    }
 
     await withTransaction(async (conn) => {
       const [rows] = await conn.execute<RowDataPacket[]>(
@@ -486,7 +528,7 @@ router.patch('/redistributions/:id/stage', requireAuth, async (req: Authenticate
          WHERE id = ?`,
         [
           String(next_stage),
-          pickup_scheduled_at ? new Date(pickup_scheduled_at) : null,
+          scheduledDate,
           String(next_stage),
           String(next_stage),
           handover_notes ? String(handover_notes).trim() : null,

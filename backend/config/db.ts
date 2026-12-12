@@ -73,6 +73,20 @@ function getDbConfig() {
   };
 }
 
+const TRANSIENT_OR_CONN_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EAI_AGAIN',
+  'ECONNRESET',
+  'PROTOCOL_CONNECTION_LOST',
+  'HANDSHAKE_SSL_ERROR',
+  'ER_ACCESS_DENIED_ERROR',
+  'ER_BAD_DB_ERROR',
+]);
+
 export function getPool(): Pool {
   const cfg = getDbConfig();
   if (cfg.missingEnv.length > 0) {
@@ -98,6 +112,7 @@ export function getPool(): Pool {
       queueLimit: 0,
       namedPlaceholders: false,
       decimalNumbers: true,
+      dateStrings: ['DATE'],
       ssl: cfg.sslEnabled ? { rejectUnauthorized: true } : undefined,
     });
     lastConfigSignature = signature;
@@ -119,13 +134,7 @@ export async function query<T extends RowDataPacket[]>(
       throw err;
     }
     const mysqlErr = err as { code?: string; message?: string };
-    if (
-      mysqlErr.code === 'ECONNREFUSED' ||
-      mysqlErr.code === 'ENOTFOUND' ||
-      mysqlErr.code === 'ETIMEDOUT' ||
-      mysqlErr.code === 'ER_ACCESS_DENIED_ERROR' ||
-      mysqlErr.code === 'ER_BAD_DB_ERROR'
-    ) {
+    if (mysqlErr.code && TRANSIENT_OR_CONN_CODES.has(mysqlErr.code)) {
       throw new DbUnavailableError(
         `MySQL connection failed (${mysqlErr.code}): ${mysqlErr.message || 'Unable to reach MySQL server'}`
       );
@@ -147,13 +156,7 @@ export async function execute(
       throw err;
     }
     const mysqlErr = err as { code?: string; message?: string };
-    if (
-      mysqlErr.code === 'ECONNREFUSED' ||
-      mysqlErr.code === 'ENOTFOUND' ||
-      mysqlErr.code === 'ETIMEDOUT' ||
-      mysqlErr.code === 'ER_ACCESS_DENIED_ERROR' ||
-      mysqlErr.code === 'ER_BAD_DB_ERROR'
-    ) {
+    if (mysqlErr.code && TRANSIENT_OR_CONN_CODES.has(mysqlErr.code)) {
       throw new DbUnavailableError(
         `MySQL connection failed (${mysqlErr.code}): ${mysqlErr.message || 'Unable to reach MySQL server'}`
       );
@@ -250,7 +253,12 @@ export async function checkDatabaseHealth(): Promise<DatabaseHealth> {
       message: `Connected to MySQL 8.0 (${cfg.database}) with all 12 relational tables verified.`,
     };
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'Unknown MySQL connection error';
+    const mysqlErr = err as { code?: string; message?: string };
+    const msg = mysqlErr.message || 'Unknown MySQL connection error';
+    const isLocalRefused =
+      mysqlErr.code === 'ECONNREFUSED' &&
+      (cfg.host === '127.0.0.1' || cfg.host === 'localhost');
+
     return {
       connected: false,
       schemaReady: false,
@@ -261,7 +269,9 @@ export async function checkDatabaseHealth(): Promise<DatabaseHealth> {
       expectedTableCount: EXPECTED_TABLES.length,
       missingTables: EXPECTED_TABLES,
       missingEnv: [],
-      message: `MySQL connection error: ${msg}`,
+      message: isLocalRefused
+        ? `MySQL connection refused at ${cfg.host}:${cfg.port}. No MySQL server is running on localhost in this runtime; run locally with MySQL 8.0 or set DB_HOST to a reachable cloud MySQL host.`
+        : `MySQL connection error: ${msg}`,
     };
   }
 }

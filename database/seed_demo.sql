@@ -5,7 +5,7 @@
 -- Demo user password for demo Donor & NGO accounts: DemoUser@2026
 -- ============================================================================
 
-USE food_redistribution_db;
+-- Run against your selected target database (matching DB_NAME, e.g. replate or food_redistribution_db)
 
 -- 1. Standard Food Categories (Reference Data)
 INSERT INTO food_categories (id, name, storage_requirement, default_shelf_life_days, handling_guidelines) VALUES

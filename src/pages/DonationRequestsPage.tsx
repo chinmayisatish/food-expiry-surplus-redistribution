@@ -162,7 +162,7 @@ export function DonationRequestsPage({ user }: DonationRequestsPageProps) {
               <input
                 type="number"
                 step="0.01"
-                min={0.1}
+                min={0.01}
                 max={Number(acceptTarget.available_quantity)}
                 required
                 value={approvedQty}

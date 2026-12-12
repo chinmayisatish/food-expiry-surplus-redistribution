@@ -15,6 +15,17 @@ interface SurplusListingsPageProps {
   categories: FoodCategory[];
 }
 
+function getLocalDateTimeInput(offsetHours = 0): string {
+  const d = new Date();
+  d.setHours(d.getHours() + offsetHours);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hours = String(d.getHours()).padStart(2, '0');
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
+
 export function SurplusListingsPage({ user, categories }: SurplusListingsPageProps) {
   const [listings, setListings] = useState<SurplusListing[]>([]);
   const [eligibleProducts, setEligibleProducts] = useState<FoodProduct[]>([]);
@@ -39,12 +50,8 @@ export function SurplusListingsPage({ user, categories }: SurplusListingsPagePro
   const [pickupAddress, setPickupAddress] = useState('');
   const [pickupCity, setPickupCity] = useState('');
   const [pickupPin, setPickupPin] = useState('');
-  const [availableFrom, setAvailableFrom] = useState(() => new Date().toISOString().slice(0, 16));
-  const [deadline, setDeadline] = useState(() => {
-    const d = new Date();
-    d.setHours(d.getHours() + 24);
-    return d.toISOString().slice(0, 16);
-  });
+  const [availableFrom, setAvailableFrom] = useState(() => getLocalDateTimeInput(0));
+  const [deadline, setDeadline] = useState(() => getLocalDateTimeInput(24));
   const [handlingNotes, setHandlingNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -133,6 +140,10 @@ export function SurplusListingsPage({ user, categories }: SurplusListingsPagePro
         }),
       });
       setSuccessMsg('Surplus food listing published to MySQL.');
+      setTitle('');
+      setHandlingNotes('');
+      setAvailableFrom(getLocalDateTimeInput(0));
+      setDeadline(getLocalDateTimeInput(24));
       setShowCreateForm(false);
       await loadListings();
     } catch (err) {
@@ -303,7 +314,7 @@ export function SurplusListingsPage({ user, categories }: SurplusListingsPagePro
                 <input
                   type="number"
                   step="0.01"
-                  min={0.1}
+                  min={0.01}
                   required
                   value={totalQty}
                   onChange={(e) => setTotalQty(Number(e.target.value))}
@@ -473,7 +484,7 @@ export function SurplusListingsPage({ user, categories }: SurplusListingsPagePro
               <input
                 type="number"
                 step="0.01"
-                min={0.1}
+                min={0.01}
                 max={Number(requestListing.available_quantity)}
                 required
                 value={reqQuantity}
