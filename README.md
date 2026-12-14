@@ -11,7 +11,7 @@
 
 | Resource | URL |
 |---|---|
-| **Live Application** | [https://food-expiry-surplus-redistribution.vercel.app](https://food-expiry-surplus-redistribution.vercel.app) — live MySQL health check pending |
+| **Live Application** | [https://food-expiry-surplus-redistribution.vercel.app](https://food-expiry-surplus-redistribution.vercel.app) — MySQL health check passed (12/12 tables) |
 | **GitHub Repository** | https://github.com/chinmayisatish/food-expiry-surplus-redistribution |
 
 ---
