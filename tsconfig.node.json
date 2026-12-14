@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "moduleResolution": "node16",
+    "lib": ["ES2022"],
+    "types": ["node"],
+    "skipLibCheck": true,
+    "allowJs": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "strict": false,
+    "noEmit": true
+  },
+  "include": [
+    "server.ts",
+    "backend/**/*.ts",
+    "api/**/*.ts"
+  ],
+  "exclude": [
+    "dist",
+    "node_modules",
+    "src"
+  ]
+}

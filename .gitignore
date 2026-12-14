@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+setup_log.txt
+git_log.txt
+_backup/

@@ -3,7 +3,7 @@
 -- Target RDBMS: MySQL 8.0+
 -- ============================================================================
 
--- Run against your selected target database (matching DB_NAME, e.g. replate or food_redistribution_db)
+USE replate;
 
 -- ----------------------------------------------------------------------------
 -- SECTION 1: DATABASE VIEWS
@@ -393,7 +393,7 @@ BEGIN
       +
       -- Rule 3: Category Preference & Storage Compatibility (max 20 pts)
       CASE
-        WHEN np.preferred_categories IS NOT NULL AND LOCATE(LOWER(c.category_name), LOWER(np.preferred_categories)) > 0 THEN 12
+        WHEN np.preferred_categories IS NOT NULL AND FIND_IN_SET(c.category_name, np.preferred_categories) > 0 THEN 12
         ELSE 4
       END
       +

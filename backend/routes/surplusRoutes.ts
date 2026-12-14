@@ -246,6 +246,20 @@ router.post('/surplus', requireAuth, requireRole('DONOR', 'ADMIN'), async (req: 
         );
       }
 
+      const [listedRows] = await conn.execute<RowDataPacket[]>(
+        `SELECT COALESCE(SUM(available_quantity), 0) AS listed_quantity
+         FROM surplus_listings
+         WHERE product_id = ? AND listing_status IN ('AVAILABLE', 'PARTIALLY_ALLOCATED')`,
+        [prodId]
+      );
+      const alreadyListed = Number(listedRows[0]?.listed_quantity || 0);
+      if (alreadyListed + qty > Number(product.quantity)) {
+        throw Object.assign(
+          new Error(`This product already has ${alreadyListed} ${product.unit} listed. New listings cannot exceed remaining food inventory.`),
+          { statusCode: 409 }
+        );
+      }
+
       if (qty > Number(product.quantity)) {
         throw Object.assign(
           new Error(`Surplus quantity (${qty}) cannot exceed available product inventory (${product.quantity} ${product.unit}).`),
@@ -300,7 +314,7 @@ router.put('/surplus/:id', requireAuth, requireRole('DONOR', 'ADMIN'), async (re
     }
 
     const rows = await query<RowDataPacket[]>(
-      `SELECT sl.*, fp.expiry_date, fp.expiry_status
+      `SELECT sl.*, fp.expiry_date, fp.expiry_status, fp.quantity AS product_quantity
        FROM surplus_listings sl
        INNER JOIN food_products fp ON sl.product_id = fp.id
        WHERE sl.id = ? LIMIT 1`,
@@ -350,6 +364,21 @@ router.put('/surplus/:id', requireAuth, requireRole('DONOR', 'ADMIN'), async (re
         : allocatedSoFar > 0
         ? 'PARTIALLY_ALLOCATED'
         : 'AVAILABLE';
+
+    if (newStatus === 'AVAILABLE' || newStatus === 'PARTIALLY_ALLOCATED') {
+      const [otherRows] = await query<RowDataPacket[]>(
+        `SELECT COALESCE(SUM(available_quantity), 0) AS listed_quantity
+         FROM surplus_listings
+         WHERE product_id = ? AND id <> ?
+           AND listing_status IN ('AVAILABLE', 'PARTIALLY_ALLOCATED')`,
+        [existing.product_id, listingId]
+      );
+      const otherListed = Number(otherRows[0]?.listed_quantity || 0);
+      if (otherListed + newAvail > Number(existing.product_quantity)) {
+        res.status(409).json({ error: 'The updated listing would exceed the remaining food inventory.' });
+        return;
+      }
+    }
 
     await execute(
       `UPDATE surplus_listings

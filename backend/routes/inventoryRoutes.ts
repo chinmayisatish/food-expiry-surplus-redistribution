@@ -277,6 +277,28 @@ router.put('/products/:id', requireAuth, requireRole('ADMIN', 'DONOR'), async (r
     const { status } = computeExpiryStatus(expiryDate, user.reminder_interval_days);
 
     await withTransaction(async (conn) => {
+      const [lockedRows] = await conn.execute<RowDataPacket[]>(
+        `SELECT id, donor_user_id, unit FROM food_products WHERE id = ? FOR UPDATE`,
+        [productId]
+      );
+      if (lockedRows.length === 0) throw Object.assign(new Error('Food product not found.'), { statusCode: 404 });
+      if (user.role !== 'ADMIN' && Number(lockedRows[0].donor_user_id) !== user.id) {
+        throw Object.assign(new Error('You are not authorized to edit this product.'), { statusCode: 403 });
+      }
+      const [listedRows] = await conn.execute<RowDataPacket[]>(
+        `SELECT COALESCE(SUM(available_quantity), 0) AS listed_quantity
+         FROM surplus_listings
+         WHERE product_id = ? AND listing_status IN ('AVAILABLE', 'PARTIALLY_ALLOCATED')`,
+        [productId]
+      );
+      const listedQuantity = Number(listedRows[0]?.listed_quantity || 0);
+      if (qty < listedQuantity) {
+        throw Object.assign(
+          new Error(`Food inventory cannot be reduced below the ${listedQuantity} ${lockedRows[0].unit} already listed for donation.`),
+          { statusCode: 409 }
+        );
+      }
+
       await conn.execute(
         `UPDATE food_products
          SET category_id = ?, product_name = ?, quantity = ?, unit = ?, expiry_date = ?,

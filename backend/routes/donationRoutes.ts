@@ -262,6 +262,14 @@ router.post('/requests/:id/accept', requireAuth, requireRole('DONOR', 'ADMIN'), 
         );
       }
 
+      const [inventoryUpdate] = await conn.execute<ResultSetHeader>(
+        `UPDATE food_products SET quantity = quantity - ? WHERE id = ? AND quantity >= ?`,
+        [finalQty, listing.product_id, finalQty]
+      );
+      if (inventoryUpdate.affectedRows !== 1) {
+        throw Object.assign(new Error('Food inventory no longer has enough quantity to approve this request.'), { statusCode: 409 });
+      }
+
       const newRemaining = Number((Number(listing.available_quantity) - finalQty).toFixed(2));
       const newListingStatus = newRemaining === 0 ? 'ALLOCATED' : 'PARTIALLY_ALLOCATED';
 

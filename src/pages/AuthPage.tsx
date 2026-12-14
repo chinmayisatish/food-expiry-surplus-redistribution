@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { ArrowLeft, KeyRound, ShieldCheck, UserPlus, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../services/api';
 import { AppView, DatabaseHealth, UserSession } from '../types';
@@ -154,13 +154,6 @@ export function AuthPage({ mode, health, onNavigate, onAuthenticated }: AuthPage
     }
   }
 
-  function fillDemoCredentials(email: string) {
-    setActiveTab('login');
-    setLoginEmail(email);
-    setLoginPassword('DemoUser@2026');
-    setError(null);
-  }
-
   const dbBlocked = !health?.connected || !health?.schemaReady;
 
   return (
@@ -310,34 +303,6 @@ export function AuthPage({ mode, health, onNavigate, onAuthenticated }: AuthPage
                 {loading ? 'Verifying Credentials...' : 'Sign In'}
               </button>
 
-              <div className="pt-4 border-t border-neutral-100 space-y-2.5">
-                <p className="text-xs font-medium text-[#25352D]/75">
-                  Demonstration Seed Accounts (available after running <code className="font-mono">database/seed_demo.sql</code>):
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => fillDemoCredentials('donor.grocery@demo.local')}
-                    className="px-3 py-1.5 text-xs bg-[#F7F8F3] border border-neutral-200 rounded hover:bg-[#DDF3E5]/50 text-[#123D2B]"
-                  >
-                    Fill Demo Donor (Grocery)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fillDemoCredentials('donor.bakery@demo.local')}
-                    className="px-3 py-1.5 text-xs bg-[#F7F8F3] border border-neutral-200 rounded hover:bg-[#DDF3E5]/50 text-[#123D2B]"
-                  >
-                    Fill Demo Donor (Bakery)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fillDemoCredentials('ngo.asha@demo.local')}
-                    className="px-3 py-1.5 text-xs bg-[#F7F8F3] border border-neutral-200 rounded hover:bg-[#DDF3E5]/50 text-[#123D2B]"
-                  >
-                    Fill Demo Verified NGO
-                  </button>
-                </div>
-              </div>
             </form>
           )}
 

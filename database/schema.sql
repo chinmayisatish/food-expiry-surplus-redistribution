@@ -1,31 +1,20 @@
 -- ============================================================================
--- Food Expiry and Surplus Redistribution - Normalized 3NF Relational Schema
+-- RePlate - Normalized 3NF Relational Schema
 -- Target RDBMS: MySQL 8.0+ (InnoDB Engine)
 -- Tables: 12 Core Normalized Entities
+-- SAFE VERSION: CREATE TABLE IF NOT EXISTS preserves existing data.
+-- Indexes are created via a helper procedure that checks existence first,
+-- so re-running this file on an existing database is fully safe.
 -- ============================================================================
 
--- Run against your selected target database (matching DB_NAME, e.g. replate or food_redistribution_db)
--- Example: mysql -u root -p replate < database/schema.sql
+USE replate;
 
-SET FOREIGN_KEY_CHECKS = 0;
+-- ============================================================================
+-- 12 TABLES (all use IF NOT EXISTS — existing tables and data are preserved)
+-- ============================================================================
 
-DROP TABLE IF EXISTS admin_activity_logs;
-DROP TABLE IF EXISTS expiry_alerts;
-DROP TABLE IF EXISTS notifications;
-DROP TABLE IF EXISTS redistribution_records;
-DROP TABLE IF EXISTS donation_requests;
-DROP TABLE IF EXISTS donation_centres;
-DROP TABLE IF EXISTS surplus_listings;
-DROP TABLE IF EXISTS food_products;
-DROP TABLE IF EXISTS food_categories;
-DROP TABLE IF EXISTS ngo_profiles;
-DROP TABLE IF EXISTS donor_profiles;
-DROP TABLE IF EXISTS users;
-
-SET FOREIGN_KEY_CHECKS = 1;
-
--- 1. USERS (Core Authentication & RBAC Identity Table)
-CREATE TABLE users (
+-- 1. USERS
+CREATE TABLE IF NOT EXISTS users (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   full_name VARCHAR(120) NOT NULL,
   email VARCHAR(190) NOT NULL,
@@ -41,10 +30,8 @@ CREATE TABLE users (
   CONSTRAINT chk_users_reminder_days CHECK (reminder_interval_days BETWEEN 1 AND 30)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_users_role_status ON users (role, verification_status, is_active);
-
--- 2. DONOR_PROFILES (1:1 Extension for Users with role = 'DONOR')
-CREATE TABLE donor_profiles (
+-- 2. DONOR_PROFILES
+CREATE TABLE IF NOT EXISTS donor_profiles (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id INT UNSIGNED NOT NULL,
   organization_name VARCHAR(160) NOT NULL,
@@ -61,10 +48,8 @@ CREATE TABLE donor_profiles (
   CONSTRAINT fk_donor_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_donor_city_pin ON donor_profiles (city, pin_code);
-
--- 3. NGO_PROFILES (1:1 Extension for Users with role = 'NGO')
-CREATE TABLE ngo_profiles (
+-- 3. NGO_PROFILES
+CREATE TABLE IF NOT EXISTS ngo_profiles (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id INT UNSIGNED NOT NULL,
   organization_name VARCHAR(180) NOT NULL,
@@ -87,10 +72,8 @@ CREATE TABLE ngo_profiles (
   CONSTRAINT fk_ngo_verified_admin FOREIGN KEY (verified_by_admin_id) REFERENCES users (id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_ngo_city_pin ON ngo_profiles (city, pin_code);
-
--- 4. FOOD_CATEGORIES (Lookup/Reference Entity for Food Safety & Shelf-Life Standards)
-CREATE TABLE food_categories (
+-- 4. FOOD_CATEGORIES
+CREATE TABLE IF NOT EXISTS food_categories (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(100) NOT NULL,
   storage_requirement ENUM('AMBIENT', 'REFRIGERATED', 'FROZEN') NOT NULL DEFAULT 'AMBIENT',
@@ -102,8 +85,8 @@ CREATE TABLE food_categories (
   CONSTRAINT chk_category_shelf_life CHECK (default_shelf_life_days > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 5. FOOD_PRODUCTS (Donor Inventory & Expiry Tracking)
-CREATE TABLE food_products (
+-- 5. FOOD_PRODUCTS
+CREATE TABLE IF NOT EXISTS food_products (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   donor_user_id INT UNSIGNED NOT NULL,
   category_id INT UNSIGNED NOT NULL,
@@ -124,11 +107,8 @@ CREATE TABLE food_products (
   CONSTRAINT fk_product_category FOREIGN KEY (category_id) REFERENCES food_categories (id) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_products_expiry_status ON food_products (expiry_status, expiry_date);
-CREATE INDEX idx_products_donor_cat ON food_products (donor_user_id, category_id);
-
--- 6. SURPLUS_LISTINGS (Donated Food Offered for NGO Allocation)
-CREATE TABLE surplus_listings (
+-- 6. SURPLUS_LISTINGS
+CREATE TABLE IF NOT EXISTS surplus_listings (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   product_id INT UNSIGNED NOT NULL,
   donor_user_id INT UNSIGNED NOT NULL,
@@ -154,11 +134,8 @@ CREATE TABLE surplus_listings (
   CONSTRAINT fk_listing_category FOREIGN KEY (category_id) REFERENCES food_categories (id) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_listings_status_city ON surplus_listings (listing_status, pickup_city, pickup_pin_code);
-CREATE INDEX idx_listings_deadline ON surplus_listings (collection_deadline);
-
--- 7. DONATION_CENTRES (Physical Collection & Redistribution Hubs)
-CREATE TABLE donation_centres (
+-- 7. DONATION_CENTRES
+CREATE TABLE IF NOT EXISTS donation_centres (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   centre_name VARCHAR(180) NOT NULL,
   address VARCHAR(255) NOT NULL,
@@ -179,10 +156,8 @@ CREATE TABLE donation_centres (
   CONSTRAINT fk_centre_admin FOREIGN KEY (managed_by_admin_id) REFERENCES users (id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_centres_city_pin ON donation_centres (city, pin_code, is_active);
-
--- 8. DONATION_REQUESTS (NGO Requests Against Surplus Listings)
-CREATE TABLE donation_requests (
+-- 8. DONATION_REQUESTS
+CREATE TABLE IF NOT EXISTS donation_requests (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   listing_id INT UNSIGNED NOT NULL,
   ngo_user_id INT UNSIGNED NOT NULL,
@@ -205,10 +180,8 @@ CREATE TABLE donation_requests (
   CONSTRAINT fk_request_centre FOREIGN KEY (donation_centre_id) REFERENCES donation_centres (id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_requests_status ON donation_requests (request_status, donor_user_id, ngo_user_id);
-
--- 9. REDISTRIBUTION_RECORDS (Immutable Audit & Logistics Tracking After Allocation)
-CREATE TABLE redistribution_records (
+-- 9. REDISTRIBUTION_RECORDS
+CREATE TABLE IF NOT EXISTS redistribution_records (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   request_id INT UNSIGNED NOT NULL,
   listing_id INT UNSIGNED NOT NULL,
@@ -233,10 +206,8 @@ CREATE TABLE redistribution_records (
   CONSTRAINT fk_redist_centre FOREIGN KEY (donation_centre_id) REFERENCES donation_centres (id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_redist_stage ON redistribution_records (current_stage, created_at);
-
--- 10. NOTIFICATIONS (User Notification History & Read Tracking)
-CREATE TABLE notifications (
+-- 10. NOTIFICATIONS
+CREATE TABLE IF NOT EXISTS notifications (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id INT UNSIGNED NOT NULL,
   notification_type ENUM('EXPIRY_ALERT', 'DONATION_REQUEST', 'REQUEST_UPDATE', 'REDISTRIBUTION_UPDATE', 'ACCOUNT_VERIFICATION', 'SYSTEM') NOT NULL,
@@ -251,10 +222,8 @@ CREATE TABLE notifications (
   CONSTRAINT fk_notification_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_notifications_user_read ON notifications (user_id, is_read, created_at);
-
--- 11. EXPIRY_ALERTS (Automated Expiry Escalation Records Linked to Products)
-CREATE TABLE expiry_alerts (
+-- 11. EXPIRY_ALERTS
+CREATE TABLE IF NOT EXISTS expiry_alerts (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   product_id INT UNSIGNED NOT NULL,
   donor_user_id INT UNSIGNED NOT NULL,
@@ -268,10 +237,8 @@ CREATE TABLE expiry_alerts (
   CONSTRAINT fk_alert_donor FOREIGN KEY (donor_user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_alerts_donor_ack ON expiry_alerts (donor_user_id, is_acknowledged, alert_level);
-
--- 12. ADMIN_ACTIVITY_LOGS (Audit Trail for Administrative Governance)
-CREATE TABLE admin_activity_logs (
+-- 12. ADMIN_ACTIVITY_LOGS
+CREATE TABLE IF NOT EXISTS admin_activity_logs (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   admin_user_id INT UNSIGNED NOT NULL,
   action_type VARCHAR(80) NOT NULL,
@@ -282,4 +249,140 @@ CREATE TABLE admin_activity_logs (
   CONSTRAINT fk_admin_log_user FOREIGN KEY (admin_user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE INDEX idx_admin_logs_time ON admin_activity_logs (created_at, action_type);
+-- ============================================================================
+-- INDEXES — created via a helper procedure that checks existence first.
+-- This avoids the CREATE INDEX IF NOT EXISTS syntax issue on MySQL 8.0.
+-- The procedure creates each index only if it does not already exist,
+-- then drops itself. Your data is never touched.
+-- ============================================================================
+
+DROP PROCEDURE IF EXISTS rp_create_indexes;
+
+DELIMITER $$
+
+CREATE PROCEDURE rp_create_indexes()
+BEGIN
+  -- users: role + verification_status + is_active
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'users'
+      AND INDEX_NAME = 'idx_users_role_status'
+  ) THEN
+    CREATE INDEX idx_users_role_status ON users (role, verification_status, is_active);
+  END IF;
+
+  -- donor_profiles: city + pin_code
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'donor_profiles'
+      AND INDEX_NAME = 'idx_donor_city_pin'
+  ) THEN
+    CREATE INDEX idx_donor_city_pin ON donor_profiles (city, pin_code);
+  END IF;
+
+  -- ngo_profiles: city + pin_code
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'ngo_profiles'
+      AND INDEX_NAME = 'idx_ngo_city_pin'
+  ) THEN
+    CREATE INDEX idx_ngo_city_pin ON ngo_profiles (city, pin_code);
+  END IF;
+
+  -- food_products: expiry_status + expiry_date
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'food_products'
+      AND INDEX_NAME = 'idx_products_expiry_status'
+  ) THEN
+    CREATE INDEX idx_products_expiry_status ON food_products (expiry_status, expiry_date);
+  END IF;
+
+  -- food_products: donor_user_id + category_id
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'food_products'
+      AND INDEX_NAME = 'idx_products_donor_cat'
+  ) THEN
+    CREATE INDEX idx_products_donor_cat ON food_products (donor_user_id, category_id);
+  END IF;
+
+  -- surplus_listings: listing_status + city + pin
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'surplus_listings'
+      AND INDEX_NAME = 'idx_listings_status_city'
+  ) THEN
+    CREATE INDEX idx_listings_status_city ON surplus_listings (listing_status, pickup_city, pickup_pin_code);
+  END IF;
+
+  -- surplus_listings: collection_deadline
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'surplus_listings'
+      AND INDEX_NAME = 'idx_listings_deadline'
+  ) THEN
+    CREATE INDEX idx_listings_deadline ON surplus_listings (collection_deadline);
+  END IF;
+
+  -- donation_centres: city + pin_code + is_active
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'donation_centres'
+      AND INDEX_NAME = 'idx_centres_city_pin'
+  ) THEN
+    CREATE INDEX idx_centres_city_pin ON donation_centres (city, pin_code, is_active);
+  END IF;
+
+  -- donation_requests: request_status + donor + ngo
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'donation_requests'
+      AND INDEX_NAME = 'idx_requests_status'
+  ) THEN
+    CREATE INDEX idx_requests_status ON donation_requests (request_status, donor_user_id, ngo_user_id);
+  END IF;
+
+  -- redistribution_records: current_stage + created_at
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'redistribution_records'
+      AND INDEX_NAME = 'idx_redist_stage'
+  ) THEN
+    CREATE INDEX idx_redist_stage ON redistribution_records (current_stage, created_at);
+  END IF;
+
+  -- notifications: user_id + is_read + created_at
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'notifications'
+      AND INDEX_NAME = 'idx_notifications_user_read'
+  ) THEN
+    CREATE INDEX idx_notifications_user_read ON notifications (user_id, is_read, created_at);
+  END IF;
+
+  -- expiry_alerts: donor_user_id + is_acknowledged + alert_level
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'expiry_alerts'
+      AND INDEX_NAME = 'idx_alerts_donor_ack'
+  ) THEN
+    CREATE INDEX idx_alerts_donor_ack ON expiry_alerts (donor_user_id, is_acknowledged, alert_level);
+  END IF;
+
+  -- admin_activity_logs: created_at + action_type
+  IF NOT EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = 'replate' AND TABLE_NAME = 'admin_activity_logs'
+      AND INDEX_NAME = 'idx_admin_logs_time'
+  ) THEN
+    CREATE INDEX idx_admin_logs_time ON admin_activity_logs (created_at, action_type);
+  END IF;
+
+END$$
+
+DELIMITER ;
+
+-- Run the index creation procedure, then remove it.
+CALL rp_create_indexes();
+DROP PROCEDURE IF EXISTS rp_create_indexes;

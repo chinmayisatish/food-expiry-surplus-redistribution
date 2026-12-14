@@ -2,10 +2,9 @@
 -- Food Expiry and Surplus Redistribution - DEMONSTRATION SEED DATA
 -- NOTICE: All records below are clearly labelled [DEMO] demonstration data
 -- for academic DBMS PBL testing. They do not represent real partnerships.
--- Demo user password for demo Donor & NGO accounts: DemoUser@2026
 -- ============================================================================
 
--- Run against your selected target database (matching DB_NAME, e.g. replate or food_redistribution_db)
+USE replate;
 
 -- 1. Standard Food Categories (Reference Data)
 INSERT INTO food_categories (id, name, storage_requirement, default_shelf_life_days, handling_guidelines) VALUES
@@ -21,7 +20,6 @@ ON DUPLICATE KEY UPDATE
   handling_guidelines = VALUES(handling_guidelines);
 
 -- 2. Demonstration Users (Donors & NGOs only; Admin is claimed via First-Run Setup or ENV passcode)
--- Password for all demo accounts below: DemoUser@2026
 INSERT INTO users (id, full_name, email, password_hash, role, phone, is_active, verification_status, reminder_interval_days) VALUES
   (101, '[DEMO] Aarav Mehta (GreenLeaf Grocer)', 'donor.grocery@demo.local', '$2b$10$gRjMVARMKgUme4l3irHrReN9T8DY7R96tkMRHGhoQe5YpwVefNPaK', 'DONOR', '+91-9820100101', 1, 'APPROVED', 3),
   (102, '[DEMO] Priya Nair (Harvest Kitchen)', 'donor.bakery@demo.local', '$2b$10$gRjMVARMKgUme4l3irHrReN9T8DY7R96tkMRHGhoQe5YpwVefNPaK', 'DONOR', '+91-9820100102', 1, 'APPROVED', 2),
