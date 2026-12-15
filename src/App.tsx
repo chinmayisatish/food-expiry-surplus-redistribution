@@ -32,7 +32,7 @@ export default function App() {
   const checkHealthAndPublic = useCallback(async (isManualTest = false) => {
     setCheckingHealth(true);
     try {
-      const h = await apiRequest<DatabaseHealth>('/api/health');
+      const h = await apiRequest<DatabaseHealth>('/api/health', { cache: 'no-store' });
       setHealth(h);
       if (isManualTest) {
         setLastTestedAt(new Date().toLocaleTimeString());
@@ -81,6 +81,15 @@ export default function App() {
 
   useEffect(() => {
     checkHealthAndPublic(false);
+
+    const refreshHealthWhenFocused = () => {
+      void checkHealthAndPublic(false);
+    };
+
+    window.addEventListener('focus', refreshHealthWhenFocused);
+    return () => {
+      window.removeEventListener('focus', refreshHealthWhenFocused);
+    };
   }, [checkHealthAndPublic]);
 
   useEffect(() => {
