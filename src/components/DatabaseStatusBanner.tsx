@@ -25,7 +25,9 @@ export function DatabaseStatusBanner({
 }: DatabaseStatusBannerProps) {
   const [expanded, setExpanded] = useState(false);
 
-  if (!health) {
+  // The user requested that the global connection-failure banner be removed.
+  // Other health states retain their existing setup guidance.
+  if (!health || health.status === 'connection_error') {
     return null;
   }
 
