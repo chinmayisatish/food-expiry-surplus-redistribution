@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  XCircle,
 } from 'lucide-react';
 import { DatabaseHealth } from '../types';
 
@@ -59,16 +58,9 @@ export function DatabaseStatusBanner({
     );
   }
 
-  const isConnectionFailure = health.status === 'connection_error';
   const isSchemaIncomplete = health.status === 'schema_incomplete';
-
-  const bannerClasses = isConnectionFailure
-    ? 'bg-red-50 border-b border-red-200 text-red-950'
-    : 'bg-amber-50 border-b border-amber-200 text-[#25352D]';
-
-  const statusHeadline = isConnectionFailure
-    ? 'MySQL Connection Failed'
-    : isSchemaIncomplete
+  const bannerClasses = 'bg-amber-50 border-b border-amber-200 text-[#25352D]';
+  const statusHeadline = isSchemaIncomplete
     ? 'MySQL Connected — Schema Setup Incomplete'
     : 'MySQL 8.0 Connection Pending Configuration';
 
@@ -76,13 +68,9 @@ export function DatabaseStatusBanner({
     <div className={bannerClasses}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-start sm:items-center gap-3 min-w-0">
-          {isConnectionFailure ? (
-            <XCircle className="w-5 h-5 text-red-700 shrink-0 mt-0.5 sm:mt-0" />
-          ) : (
-            <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
-          )}
+          <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
           <div className="text-sm">
-            <span className={`font-semibold ${isConnectionFailure ? 'text-red-950' : 'text-amber-950'}`}>
+            <span className="font-semibold text-amber-950">
               {statusHeadline}
             </span>
             <span className="mx-2 opacity-60">·</span>
